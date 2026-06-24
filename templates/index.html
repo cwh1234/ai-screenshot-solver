@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>AI 截图助手</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                         "Microsoft YaHei", "Helvetica Neue", sans-serif;
+            background: #f0f2f5;
+            color: #333;
+            min-height: 100vh;
+            padding-bottom: 20px;
+        }
+
+        /* ---- 顶部标题栏 ---- */
+        .header {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 14px 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.15);
+        }
+        .header h1 { font-size: 18px; font-weight: 600; }
+        .header-right { display: flex; align-items: center; gap: 12px; }
+        .header .status-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: #4ade80;
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(0.75); }
+        }
+        .header .badge {
+            font-size: 11px; padding: 3px 10px;
+            border-radius: 10px; font-weight: 500;
+            background: rgba(255,255,255,0.2);
+        }
+        .btn-clear {
+            background: rgba(255,255,255,0.15);
+            color: white;
+            border: 1px solid rgba(255,255,255,0.3);
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .btn-clear:active { background: rgba(255,255,255,0.3); }
+
+        /* ---- 新消息提示条 ---- */
+        .new-alert {
+            display: none;
+            position: sticky;
+            top: 52px;
+            z-index: 99;
+            background: #4ade80;
+            color: #fff;
+            text-align: center;
+            padding: 8px;
+            font-size: 13px;
+            font-weight: 600;
+            animation: slideDown 0.3s ease-out;
+        }
+        .new-alert.show { display: block; }
+        @keyframes slideDown {
+            from { transform: translateY(-100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        /* ---- 会话列表 ---- */
+        .conversation-list { padding: 10px; }
+
+        /* 空状态 */
+        .waiting-state {
+            text-align: center;
+            padding: 80px 20px;
+        }
+        .waiting-state .pulse-ring {
+            width: 64px; height: 64px;
+            margin: 0 auto 20px;
+            border-radius: 50%;
+            background: #667eea;
+            animation: ringPulse 2s infinite;
+        }
+        @keyframes ringPulse {
+            0%, 100% { transform: scale(0.8); opacity: 0.6; }
+            50% { transform: scale(1.1); opacity: 1; }
+        }
+        .waiting-state p {
+            font-size: 15px;
+            color: #888;
+            margin-top: 8px;
+        }
+        .waiting-state .hint {
+            font-size: 12px;
+            color: #bbb;
+            margin-top: 4px;
+        }
+
+        /* 卡片 */
+        .card {
+            background: white;
+            border-radius: 12px;
+            margin-bottom: 10px;
+            overflow: hidden;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+            transition: all 0.3s;
+        }
+        .card.new-arrival {
+            animation: cardIn 0.4s ease-out;
+            box-shadow: 0 2px 12px rgba(102,126,234,0.25);
+        }
+        @keyframes cardIn {
+            from { transform: translateY(-10px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 14px;
+            cursor: pointer;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .card-header .time { font-size: 12px; color: #999; }
+        .card-header .badge {
+            font-size: 10px; padding: 2px 8px;
+            border-radius: 10px; font-weight: 500;
+        }
+        .badge-success { background: #dcfce7; color: #16a34a; }
+        .badge-error { background: #fee2e2; color: #dc2626; }
+        .card-header .arrow {
+            font-size: 10px; color: #ccc;
+            transition: transform 0.25s;
+        }
+        .card.open .arrow { transform: rotate(180deg); }
+        .card.open .card-header { border-bottom: 1px solid #f0f0f0; }
+
+        .card-body {
+            display: none;
+            padding: 0 14px 14px;
+        }
+        .card.open .card-body { display: block; }
+
+        .screenshot-preview {
+            margin-bottom: 10px;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid #eee;
+        }
+        .screenshot-preview img {
+            width: 100%;
+            display: block;
+            cursor: pointer;
+        }
+
+        .response-label {
+            font-size: 11px; color: #aaa;
+            margin-bottom: 4px;
+            letter-spacing: 0.5px;
+        }
+        .answer-section {
+            margin-bottom: 10px;
+        }
+        .answer-section .section-label {
+            font-size: 11px; color: #16a34a;
+            margin-bottom: 4px;
+            letter-spacing: 0.5px;
+            font-weight: 600;
+        }
+        .answer-content {
+            font-size: 15px; line-height: 1.7;
+            color: #333; white-space: pre-wrap; word-break: break-word;
+            background: #f0fdf4; padding: 10px 12px;
+            border-radius: 8px;
+            border-left: 3px solid #16a34a;
+            font-weight: 500;
+        }
+        .answer-content code {
+            background: #dcfce7; padding: 2px 5px;
+            border-radius: 3px; font-size: 12px;
+        }
+        .answer-content pre {
+            background: #1e1e1e; color: #d4d4d4;
+            padding: 10px; border-radius: 6px;
+            overflow-x: auto; margin: 6px 0; font-size: 12px;
+        }
+        .answer-content pre code {
+            background: none; padding: 0; color: inherit;
+        }
+
+        .analysis-section {
+            margin-bottom: 10px;
+        }
+        .analysis-section .section-label {
+            font-size: 11px; color: #aaa;
+            margin-bottom: 4px;
+            letter-spacing: 0.5px;
+        }
+        .analysis-content {
+            font-size: 14px; line-height: 1.7;
+            color: #555; white-space: pre-wrap; word-break: break-word;
+            background: #f8f9fa; padding: 10px 12px;
+            border-radius: 8px;
+            border-left: 3px solid #667eea;
+        }
+        .analysis-content code {
+            background: #e8e8e8; padding: 2px 5px;
+            border-radius: 3px; font-size: 12px;
+        }
+        .analysis-content pre {
+            background: #1e1e1e; color: #d4d4d4;
+            padding: 10px; border-radius: 6px;
+            overflow-x: auto; margin: 6px 0; font-size: 12px;
+        }
+        .analysis-content pre code {
+            background: none; padding: 0; color: inherit;
+        }
+
+        .error-content {
+            background: #fff5f5; border-left-color: #dc2626; color: #dc2626;
+        }
+
+        /* ---- 全屏图片 ---- */
+        .lightbox {
+            display: none;
+            position: fixed; top: 0; left: 0;
+            width: 100%; height: 100%;
+            background: rgba(0,0,0,0.95);
+            z-index: 9999;
+            justify-content: center; align-items: center;
+        }
+        .lightbox.active { display: flex; }
+        .lightbox img { max-width: 95%; max-height: 95%; object-fit: contain; }
+        .lightbox-close {
+            position: absolute; top: 16px; right: 20px;
+            color: white; font-size: 28px; cursor: pointer;
+        }
+
+        /* ---- 已读标记 ---- */
+        .card-header .dot {
+            width: 6px; height: 6px;
+            border-radius: 50%; background: #667eea;
+            margin-right: 6px; flex-shrink: 0;
+        }
+        .card.seen .dot { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div>
+            <h1>📸 AI 截图助手</h1>
+            <div style="font-size:11px;opacity:0.8;margin-top:2px;" id="currentModelDisplay">加载中...</div>
+        </div>
+        <div class="header-right">
+            <span id="convCount" class="badge">0 条</span>
+            <span class="status-dot" id="statusDot"></span>
+            <button class="btn-clear" onclick="clearAll()">清空</button>
+        </div>
+    </div>
+
+    <div class="new-alert" id="newAlert">↓ 新的回复</div>
+
+    <div class="conversation-list" id="conversationList">
+        <div class="waiting-state">
+            <div class="pulse-ring"></div>
+            <p>等待截图...</p>
+            <p class="hint">Ctrl+Alt / Shift+A 全屏截图<br>鼠标左键长按3秒区域截图<br>Shift+C 切换模型</p>
+        </div>
+    </div>
+
+    <div class="lightbox" id="lightbox" onclick="closeLightbox()">
+        <span class="lightbox-close">&times;</span>
+        <img id="lightboxImg" src="" alt="截图大图">
+    </div>
+
+    <script>
+        // ==================== 核心逻辑 ====================
+
+        const POLL_FALLBACK = 5000;   // SSE 断线时回退到 5 秒轮询
+        let lastSeenId = 0;
+        let conversations = [];
+        let autoScroll = true;
+        let pollTimer = null;
+
+        // ---- 当前模型显示 ----
+        async function fetchCurrentModel() {
+            try {
+                const resp = await fetch('/api/current-model');
+                const data = await resp.json();
+                const el = document.getElementById('currentModelDisplay');
+                const visionIcon = data.vision ? ' 👁' : ' 📝';
+                el.textContent = `🤖 ${data.display_name}${visionIcon} (${data.index + 1}/${data.total})`;
+            } catch (e) {
+                // 忽略
+            }
+        }
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            // 首次加载
+            fetchAndUpdate();
+            fetchCurrentModel();
+
+            // 每 5 秒轮询模型变化（热键切换在服务端，网页无法直接感知）
+            setInterval(fetchCurrentModel, 5000);
+
+            // 优先使用 SSE 实时推送
+            connectSSE();
+
+            // 用户手动向下滚动查看历史时暂停自动滚动
+            window.addEventListener('scroll', () => {
+                const nearTop = window.scrollY < 100;
+                autoScroll = nearTop;
+            }, {passive: true});
+        });
+
+        // ---- SSE 实时推送 ----
+        function connectSSE() {
+            const es = new EventSource('/api/stream');
+
+            es.onmessage = (e) => {
+                try {
+                    const data = JSON.parse(e.data);
+                    if (data.event === 'new_reply' || data.event === 'init') {
+                        fetchAndUpdate();
+                    } else if (data.event === 'cleared') {
+                        conversations = [];
+                        lastSeenId = 0;
+                        render();
+                        document.getElementById('convCount').textContent = '0 条';
+                    }
+                } catch (err) {}
+            };
+
+            es.onerror = () => {
+                // SSE 断线，5 秒后重连 + 开启轮询兜底
+                es.close();
+                if (!pollTimer) {
+                    pollTimer = setInterval(fetchAndUpdate, POLL_FALLBACK);
+                }
+                setTimeout(connectSSE, 5000);
+            };
+
+            es.onopen = () => {
+                // SSE 已连接，关闭轮询
+                if (pollTimer) {
+                    clearInterval(pollTimer);
+                    pollTimer = null;
+                }
+            };
+        }
+
+        async function fetchAndUpdate() {
+            try {
+                const resp = await fetch('/api/conversations?limit=50');
+                const data = await resp.json();
+                const newConversations = data.conversations || [];
+
+                if (newConversations.length > 0) {
+                    const latestId = newConversations[0].id;
+                    if (latestId > lastSeenId && lastSeenId > 0) {
+                        showNewAlert();
+                    }
+                    lastSeenId = latestId;
+                }
+
+                conversations = newConversations;
+                document.getElementById('convCount').textContent = `${newConversations.length} 条`;
+                render();
+            } catch (e) {
+                console.error('获取失败:', e);
+            }
+        }
+
+        function showNewAlert() {
+            const alert = document.getElementById('newAlert');
+            alert.classList.add('show');
+            setTimeout(() => alert.classList.remove('show'), 2000);
+        }
+
+        // ---- 解析 AI 回复，分离答案和解析 ----
+        function parseResponse(text) {
+            if (!text) return { answer: '', analysis: '' };
+
+            // 新格式: ### 答案 ... ### 解析 ...（答案在前，解析在后）
+            const newAnsRe = /(?:^|\n)(###\s*答案)[：:]*/;
+            const newAnaRe = /(?:^|\n)(###\s*解析)[：:]*/;
+
+            const ansMatch = text.match(newAnsRe);
+            const anaMatch = text.match(newAnaRe);
+
+            if (ansMatch && anaMatch && anaMatch.index > ansMatch.index) {
+                // 同时有答案和解析标记
+                const ansStart = ansMatch.index + (ansMatch[0].startsWith('\n') ? 1 : 0);
+                const anaStart = anaMatch.index + (anaMatch[0].startsWith('\n') ? 1 : 0);
+                const answer = text.substring(ansStart, anaStart).trim();
+                const analysis = text.substring(anaStart).trim();
+                return { answer, analysis };
+            }
+
+            if (ansMatch) {
+                // 只有答案标记，其余作为解析
+                const ansStart = ansMatch.index + (ansMatch[0].startsWith('\n') ? 1 : 0);
+                const answer = text.substring(ansStart).trim();
+                const preamble = text.substring(0, ansStart).trim();
+                return { answer, analysis: preamble || '' };
+            }
+
+            // 旧格式兼容: 答案标题在末尾（### 最终答案 或 ### 答案：）
+            const oldRe = /(?:^|\n)(###\s*(?:最终答案|答案)[：:]*)/;
+            const oldMatch = text.match(oldRe);
+            if (oldMatch && oldMatch.index !== undefined) {
+                const splitAt = oldMatch.index + (oldMatch[0].startsWith('\n') ? 1 : 0);
+                return {
+                    answer: text.substring(splitAt).trim(),
+                    analysis: text.substring(0, splitAt).trim()
+                };
+            }
+
+            // 无标记: 整段作为答案
+            return { answer: text.trim(), analysis: '' };
+        }
+
+        function render() {
+            const list = document.getElementById('conversationList');
+
+            if (conversations.length === 0) {
+                list.innerHTML = `
+                    <div class="waiting-state">
+                        <div class="pulse-ring"></div>
+                        <p>等待截图...</p>
+                        <p class="hint">Ctrl+Alt / Shift+A 全屏截图<br>鼠标左键长按3秒区域截图<br>Shift+C 切换模型</p>
+                    </div>`;
+                return;
+            }
+
+            let html = '';
+            conversations.forEach((conv, index) => {
+                // 最新的那条始终展开，其余可手动切换
+                const isLatest = index === 0;
+                const isOpen = isLatest || (conv.id === window._manualOpenId);
+                const badgeClass = conv.success ? 'badge-success' : 'badge-error';
+                const badgeText = conv.success ? '已回复' : '失败';
+                const isNew = conv.id > (window._lastRenderedMaxId || 0);
+
+                // 解析回复，分离答案和解析
+                const parsed = parseResponse(conv.success ? conv.response : (conv.error || ''));
+                const rawText = conv.success ? conv.response : (conv.error || '未知错误');
+                const hasSplit = parsed.analysis !== '';
+
+                html += `
+                <div class="card ${isOpen ? 'open' : ''} ${isNew && !isLatest ? 'new-arrival' : ''}"
+                     id="card-${conv.id}">
+                    <div class="card-header" onclick="toggleCard(${conv.id}, ${isLatest})">
+                        <span style="display:flex;align-items:center;">
+                            <span class="dot"></span>
+                            <span class="time">${conv.timestamp}</span>
+                        </span>
+                        <span class="badge ${badgeClass}">${badgeText}</span>
+                        <span class="arrow">▼</span>
+                    </div>
+                    <div class="card-body" id="card-body-${conv.id}">
+                        ${conv.success ? `
+                        <div class="answer-section" id="answer-${conv.id}">
+                            <div class="section-label">✅ 答案 (${conv.model || 'unknown'})</div>
+                            <div class="answer-content">
+                                ${escapeHtml(hasSplit ? parsed.answer : rawText)}
+                            </div>
+                        </div>
+                        ${hasSplit ? `
+                        <div class="analysis-section">
+                            <div class="section-label">📋 解析</div>
+                            <div class="analysis-content">
+                                ${escapeHtml(parsed.analysis)}
+                            </div>
+                        </div>` : ''}
+                        ` : `
+                        <div class="answer-section" id="answer-${conv.id}">
+                            <div class="section-label">❌ 错误 (${conv.model || 'unknown'})</div>
+                            <div class="answer-content error-content">
+                                ${escapeHtml(rawText)}
+                            </div>
+                        </div>
+                        `}
+                        ${conv.screenshot_filename ? `
+                        <div class="screenshot-preview">
+                            <img src="/screenshots/${conv.screenshot_filename}"
+                                 alt="截图"
+                                 onclick="event.stopPropagation(); openLightbox('/screenshots/${conv.screenshot_filename}')"
+                                 loading="lazy">
+                        </div>` : ''}
+                    </div>
+                </div>`;
+            });
+
+            list.innerHTML = html;
+
+            // 更新最新ID
+            if (conversations.length > 0) {
+                window._lastRenderedMaxId = Math.max(window._lastRenderedMaxId || 0, conversations[0].id);
+            }
+
+            // 自动滚动到顶部（最新回复的答案区域）
+            if (autoScroll && conversations.length > 0) {
+                const answerEl = document.getElementById('answer-' + conversations[0].id);
+                if (answerEl) {
+                    answerEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            }
+        }
+
+        function toggleCard(id, isLatest) {
+            if (isLatest) return; // 最新回复不允许折叠
+
+            if (window._manualOpenId === id) {
+                window._manualOpenId = null;
+            } else {
+                window._manualOpenId = id;
+            }
+            render();
+        }
+
+        async function clearAll() {
+            if (!confirm('确定要清空所有截图记录吗？')) return;
+            try {
+                await fetch('/api/clear', { method: 'POST' });
+                lastSeenId = 0;
+                window._manualOpenId = null;
+                window._lastRenderedMaxId = 0;
+                conversations = [];
+                render();
+                document.getElementById('convCount').textContent = '0 条';
+            } catch (e) {
+                alert('清空失败');
+            }
+        }
+
+        function openLightbox(src) {
+            document.getElementById('lightboxImg').src = src;
+            document.getElementById('lightbox').classList.add('active');
+        }
+        function closeLightbox() {
+            document.getElementById('lightbox').classList.remove('active');
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeLightbox();
+        });
+    </script>
+</body>
+</html>

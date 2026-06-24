@@ -1,0 +1,22 @@
+# DeepSeek API (OpenAI 兼容接口)
+openai>=1.0.0
+
+# 截图
+mss>=9.0.0
+Pillow>=10.0.0
+
+# 热键和鼠标监听
+keyboard>=0.13.5
+pynput>=1.7.6
+
+# Web 服务器
+flask>=3.0.0
+
+# SSL 证书（解决 Windows 根证书问题）
+certifi>=2024.0.0
+
+# OCR 文字识别（需要单独安装 Tesseract OCR）
+pytesseract>=0.3.10
+
+# 打包工具（开发用）
+pyinstaller>=6.0.0
